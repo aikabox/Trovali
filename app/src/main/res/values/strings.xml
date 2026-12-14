@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Trovali</string>
+    <string name="location_channel_name">Localizzazione remota</string>
+    <string name="location_channel_description">Notifica temporanea mostrata durante l\'acquisizione GPS richiesta da un tuo dispositivo.</string>
+    <string name="location_notification_title">Trovali — Acquisizione posizione</string>
+    <string name="location_notification_body">Rilevamento coordinate in corso su richiesta remota…</string>
+    <string name="network_channel_name">Collegamenti e sicurezza</string>
+    <string name="network_channel_description">Avvisi su nuovi collegamenti QR, membri Famiglia e tentativi bloccati.</string>
+    <string name="update_channel_name">Aggiornamenti app</string>
+    <string name="update_channel_description">Avvisi quando un altro tuo dispositivo utilizza una versione più recente di Trovali.</string>
+    <string name="permission_channel_name">Permessi mancanti</string>
+    <string name="permission_channel_description">Promemoria giornaliero quando un permesso essenziale manca durante una localizzazione in background.</string>
+    <string name="nfc_service_description">Trasferimento sicuro configurazione Trovali</string>
+    <string name="nfc_aid_group_description">Configurazione diretta dispositivo Trovali via NFC</string>
+</resources>
