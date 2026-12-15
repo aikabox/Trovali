@@ -29,6 +29,9 @@ import com.example.location.shouldReplaceBestCandidate
 import com.example.location.shouldReplaceLivePoint
 import com.example.nfc.NfcProvisionedBundle
 import com.example.nfc.NfcProvisioningCodec
+import com.example.permissions.PermissionChecker
+import com.example.permissions.RequiredPermissionType
+import com.example.permissions.RequiredPermissionsStatus
 import com.example.ui.components.TrovaliIcons
 import com.example.ui.components.buildShareLocationText
 import com.example.ui.components.computeZoomForAccuracy
@@ -591,5 +594,29 @@ class ExampleUnitTest {
       "2026-12-13-14-46.aika",
       DeviceBackupManager.buildDefaultBackupFileName(cal.timeInMillis, tz)
     )
+  }
+
+  @Test
+  fun requiredPermissionsCheckerNotifiesImmediatelyWithoutCooldown() {
+    val allGranted = RequiredPermissionsStatus(
+      fineLocation = true,
+      backgroundLocation = true,
+      notifications = true,
+      batteryUnrestricted = true,
+      unusedAppRestrictionsDisabled = true
+    )
+    assertFalse(PermissionChecker.shouldNotifyMissingPermissions(allGranted))
+    assertEquals("", PermissionChecker.formatMissingPermissionsSummary(allGranted))
+
+    val missingLocation = allGranted.copy(fineLocation = false)
+    assertTrue(PermissionChecker.shouldNotifyMissingPermissions(missingLocation))
+    assertEquals(RequiredPermissionType.FINE_LOCATION, missingLocation.nextMissing)
+    assertEquals("Posizione precisa (GPS)", PermissionChecker.formatMissingPermissionsSummary(missingLocation))
+
+    val missingNotificationsOnly = allGranted.copy(notifications = false)
+    assertFalse(PermissionChecker.shouldNotifyMissingPermissions(missingNotificationsOnly))
+
+    val missingBothBgAndNotifications = allGranted.copy(backgroundLocation = false, notifications = false)
+    assertFalse(PermissionChecker.shouldNotifyMissingPermissions(missingBothBgAndNotifications))
   }
 }

@@ -2,6 +2,8 @@ package com.example.permissions
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,10 +11,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.core.content.PackageManagerCompat
 import androidx.core.content.UnusedAppRestrictionsConstants
+import com.example.MainActivity
+import com.example.TrovaliApplication
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -66,7 +71,7 @@ data class RequiredPermissionsStatus(
 
 object PermissionChecker {
 
-    const val DAILY_ALERT_COOLDOWN_MS: Long = 24L * 60L * 60L * 1000L
+    const val PERMISSION_NOTIFICATION_ID: Int = 5700
 
     fun checkRequiredPermissionsSync(context: Context): RequiredPermissionsStatus {
         fun has(permission: String): Boolean =
@@ -159,16 +164,62 @@ object PermissionChecker {
             PackageManager.PERMISSION_GRANTED
     }
 
-    fun shouldSendDailyPermissionAlert(
-        status: RequiredPermissionsStatus,
-        lastAlertAtMillis: Long,
-        nowMillis: Long,
-        cooldownMs: Long = DAILY_ALERT_COOLDOWN_MS
-    ): Boolean {
-        if (status.allGranted || !status.notifications) return false
-        if (lastAlertAtMillis <= 0L) return true
-        val elapsed = nowMillis - lastAlertAtMillis
-        return elapsed < 0L || elapsed >= cooldownMs
+    fun shouldNotifyMissingPermissions(status: RequiredPermissionsStatus): Boolean {
+        return !status.allGranted && status.notifications
+    }
+
+    suspend fun notifyIfMissingPermissions(context: Context): RequiredPermissionsStatus {
+        val status = checkAllRequiredPermissions(context)
+        if (shouldNotifyMissingPermissions(status)) {
+            showMissingPermissionsNotification(context, status)
+        } else if (status.allGranted) {
+            cancelMissingPermissionsNotification(context)
+        }
+        return status
+    }
+
+    fun showMissingPermissionsNotification(
+        context: Context,
+        status: RequiredPermissionsStatus
+    ) {
+        if (!shouldNotifyMissingPermissions(status)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_OPEN_PERMISSION_WIZARD, true)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            PERMISSION_NOTIFICATION_ID,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val summary = formatMissingPermissionsSummary(status)
+        val bodyText = "Ricevuta una richiesta di posizione ma mancano alcuni permessi ($summary). Tocca per aprire la procedura guidata."
+        val notification = NotificationCompat.Builder(context, TrovaliApplication.PERMISSION_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setContentTitle("Trovali: permessi incompleti")
+            .setContentText("Mancano: $summary")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        runCatching { nm?.notify(PERMISSION_NOTIFICATION_ID, notification) }
+    }
+
+    fun cancelMissingPermissionsNotification(context: Context) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        runCatching { nm?.cancel(PERMISSION_NOTIFICATION_ID) }
     }
 
     fun formatMissingPermissionsSummary(status: RequiredPermissionsStatus): String {

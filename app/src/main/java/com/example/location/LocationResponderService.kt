@@ -36,7 +36,6 @@ import com.example.data.model.TrackUpdatePayload
 import com.example.fcm.FcmV1Client
 import com.example.fcm.awaitNullable
 import com.example.permissions.PermissionChecker
-import com.example.permissions.RequiredPermissionsStatus
 import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.Granularity
@@ -191,7 +190,7 @@ class LocationResponderService : Service() {
             true
         }.getOrElse { error ->
             serviceScope.launch {
-                maybeNotifyMissingPermissionsInBackground()
+                PermissionChecker.notifyIfMissingPermissions(applicationContext)
                 if (isLiveTracking) {
                     sendTrackStopped(
                         sessionId = requestId,
@@ -271,8 +270,6 @@ class LocationResponderService : Service() {
         wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS)
 
         try {
-            maybeNotifyMissingPermissionsInBackground()
-
             val prefsStore = LocalPreferencesDataStore(applicationContext)
             val settings = prefsStore.getSnapshot()
             val fastTimeoutSec = (overrides.fastTimeoutSec ?: settings.fastTimeoutSec).coerceIn(5, 45)
@@ -541,7 +538,6 @@ class LocationResponderService : Service() {
         val locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         var gpsRegistered = false
         try {
-            maybeNotifyMissingPermissionsInBackground()
             val hasFine = hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
             val hasCoarse = hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
             if (!hasFine && !hasCoarse) {
@@ -1147,46 +1143,6 @@ class LocationResponderService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
         runCatching { nm.notify(NOTIFICATION_ID, notification) }
-    }
-
-    private suspend fun maybeNotifyMissingPermissionsInBackground() {
-        val status = PermissionChecker.checkAllRequiredPermissions(applicationContext)
-        if (status.allGranted || !status.notifications) return
-        val prefsStore = LocalPreferencesDataStore(applicationContext)
-        if (!prefsStore.tryConsumeDailyPermissionAlertSlot()) return
-        showMissingPermissionsNotification(status)
-    }
-
-    private fun showMissingPermissionsNotification(status: RequiredPermissionsStatus) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            !hasPermission(Manifest.permission.POST_NOTIFICATIONS)
-        ) {
-            return
-        }
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(MainActivity.EXTRA_OPEN_PERMISSION_WIZARD, true)
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            5400,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val summary = PermissionChecker.formatMissingPermissionsSummary(status)
-        val bodyText = "Alcuni permessi necessari per la localizzazione in background mancano ($summary). Tocca per aprire la procedura guidata."
-        val notification = NotificationCompat.Builder(this, TrovaliApplication.PERMISSION_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("Trovali: permessi incompleti")
-            .setContentText("Mancano: $summary")
-            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
-            .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setContentIntent(pendingIntent)
-            .build()
-
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        runCatching { nm.notify(5400, notification) }
     }
 
     override fun onDestroy() {

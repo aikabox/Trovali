@@ -62,7 +62,6 @@ data class LocalSettings(
     val lastNotifiedVersionCode: Int = 0,
     val dismissedUpdateVersionCode: Int = 0,
     val customUpdateRepo: String = "",
-    val lastPermissionAlertAtMillis: Long = 0L,
     val pendingPairRequestJson: String = "",
     val lastRequestLogViewedAtMillis: Long = 0L
 ) {

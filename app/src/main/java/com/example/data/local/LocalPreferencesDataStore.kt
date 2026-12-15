@@ -56,7 +56,6 @@ class LocalPreferencesDataStore(private val context: Context) {
         val LAST_NOTIFIED_VERSION_CODE = intPreferencesKey("last_notified_version_code")
         val DISMISSED_UPDATE_VERSION_CODE = intPreferencesKey("dismissed_update_version_code")
         val CUSTOM_UPDATE_REPO = stringPreferencesKey("custom_update_repo")
-        val LAST_PERMISSION_ALERT_AT = longPreferencesKey("last_permission_alert_at")
         val QR_SECRET = stringPreferencesKey("qr_secret")
         val SELF_MEMBERSHIP_MODE = stringPreferencesKey("self_membership_mode")
         val PENDING_PAIR_REQUEST_JSON = stringPreferencesKey("pending_pair_request_json")
@@ -98,7 +97,6 @@ class LocalPreferencesDataStore(private val context: Context) {
             lastNotifiedVersionCode = prefs[Keys.LAST_NOTIFIED_VERSION_CODE] ?: 0,
             dismissedUpdateVersionCode = prefs[Keys.DISMISSED_UPDATE_VERSION_CODE] ?: 0,
             customUpdateRepo = prefs[Keys.CUSTOM_UPDATE_REPO].orEmpty(),
-            lastPermissionAlertAtMillis = prefs[Keys.LAST_PERMISSION_ALERT_AT] ?: 0L,
             pendingPairRequestJson = prefs[Keys.PENDING_PAIR_REQUEST_JSON].orEmpty(),
             lastRequestLogViewedAtMillis = prefs[Keys.LAST_REQUEST_LOG_VIEWED_AT] ?: 0L
         )
@@ -352,22 +350,6 @@ class LocalPreferencesDataStore(private val context: Context) {
                 prefs[Keys.CUSTOM_UPDATE_REPO] = trimmed
             }
         }
-    }
-
-    suspend fun tryConsumeDailyPermissionAlertSlot(
-        nowMillis: Long = System.currentTimeMillis(),
-        cooldownMs: Long = 24L * 60L * 60L * 1000L
-    ): Boolean {
-        var grantedSlot = false
-        context.trovaliDataStore.edit { prefs ->
-            val prev = prefs[Keys.LAST_PERMISSION_ALERT_AT] ?: 0L
-            val elapsed = nowMillis - prev
-            if (prev <= 0L || elapsed < 0L || elapsed >= cooldownMs) {
-                prefs[Keys.LAST_PERMISSION_ALERT_AT] = nowMillis
-                grantedSlot = true
-            }
-        }
-        return grantedSlot
     }
 
     suspend fun regenerateQrSecret(): String {

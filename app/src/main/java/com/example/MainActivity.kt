@@ -9,8 +9,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -127,12 +129,15 @@ fun TrovaliAppRoot(
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var appForegroundSession by rememberSaveable { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.triggerAutoSyncOnResume()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> viewModel.triggerAutoSyncOnResume()
+                Lifecycle.Event.ON_STOP -> appForegroundSession += 1
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -190,6 +195,7 @@ fun TrovaliAppRoot(
                 onConsumeOpenUpdateDetails = onConsumeOpenUpdateDetails,
                 openPermissionWizardTrigger = openPermissionWizardTrigger,
                 onConsumeOpenPermissionWizard = onConsumeOpenPermissionWizard,
+                appForegroundSession = appForegroundSession,
                 onDismissUpdateBanner = { viewModel.dismissUpdateBanner(it) },
                 onOpenSettings = { navController.navigate(TrovaliRoutes.settingsRoute(0)) },
                 onOpenUpdater = { navController.navigate(TrovaliRoutes.settingsRoute(1)) },

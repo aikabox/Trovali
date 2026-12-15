@@ -38,6 +38,7 @@ import com.example.data.model.TrackUpdatePayload
 import com.example.location.LiveTrackingCoordinator
 import com.example.location.LocationResponderService
 import com.example.nfc.NfcProvisioningSessionManager
+import com.example.permissions.PermissionChecker
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.runBlocking
@@ -246,6 +247,7 @@ class TrovaliMessagingService : FirebaseMessagingService() {
                         kind = logKind,
                         outcome = LocationRequestLogOutcome.AUTHORIZED
                     )
+                    PermissionChecker.notifyIfMissingPermissions(applicationContext)
                 }
             }
             SenderAuthResult.DeniedBanned -> {
@@ -354,6 +356,15 @@ class TrovaliMessagingService : FirebaseMessagingService() {
         }
         runCatching {
             ContextCompat.startForegroundService(applicationContext, intent)
+        }.onFailure { error ->
+            runBlocking {
+                sendErrorLocationResponse(
+                    requestId = request.requestId,
+                    replyToToken = request.replyToToken,
+                    errorCode = "FGS_START_RESTRICTED",
+                    errorMessage = "Impossibile avviare il servizio posizione da background (${error.javaClass.simpleName}). Verifica i permessi dell'app."
+                )
+            }
         }
     }
 
@@ -374,6 +385,7 @@ class TrovaliMessagingService : FirebaseMessagingService() {
                         kind = LocationRequestLogKind.LIVE,
                         outcome = LocationRequestLogOutcome.AUTHORIZED
                     )
+                    PermissionChecker.notifyIfMissingPermissions(applicationContext)
                 }
             }
             SenderAuthResult.DeniedBanned -> {
@@ -475,6 +487,14 @@ class TrovaliMessagingService : FirebaseMessagingService() {
         }
         runCatching {
             ContextCompat.startForegroundService(applicationContext, intent)
+        }.onFailure {
+            runBlocking {
+                sendTrackStoppedResponse(
+                    sessionId = payload.sessionId,
+                    replyToToken = payload.replyToToken,
+                    reason = "FGS_START_RESTRICTED"
+                )
+            }
         }
     }
 
@@ -745,6 +765,20 @@ class TrovaliMessagingService : FirebaseMessagingService() {
         requestId: String,
         replyToToken: String
     ) {
+        sendErrorLocationResponse(
+            requestId = requestId,
+            replyToToken = replyToToken,
+            errorCode = LocationProtocol.ERROR_CODE_ACCESS_DENIED,
+            errorMessage = "Accesso negato: questo dispositivo non consente la localizzazione."
+        )
+    }
+
+    private suspend fun sendErrorLocationResponse(
+        requestId: String,
+        replyToToken: String,
+        errorCode: String,
+        errorMessage: String
+    ) {
         if (requestId.isBlank() || replyToToken.isBlank()) return
         val settings = LocalPreferencesDataStore(applicationContext).getSnapshot()
         val serviceAccount = KeystoreCipherStore(applicationContext).loadServiceAccountConfig() ?: return
@@ -754,8 +788,8 @@ class TrovaliMessagingService : FirebaseMessagingService() {
             responderToken = settings.fcmToken,
             stage = LocationProtocol.STAGE_ERROR,
             isFinal = true,
-            errorCode = LocationProtocol.ERROR_CODE_ACCESS_DENIED,
-            errorMessage = "Accesso negato: questo dispositivo non consente la localizzazione."
+            errorCode = errorCode,
+            errorMessage = errorMessage
         )
         FcmV1Client.sendDataMessage(
             serviceAccount = serviceAccount,
@@ -769,6 +803,18 @@ class TrovaliMessagingService : FirebaseMessagingService() {
         sessionId: String,
         replyToToken: String
     ) {
+        sendTrackStoppedResponse(
+            sessionId = sessionId,
+            replyToToken = replyToToken,
+            reason = LocationProtocol.ERROR_CODE_ACCESS_DENIED
+        )
+    }
+
+    private suspend fun sendTrackStoppedResponse(
+        sessionId: String,
+        replyToToken: String,
+        reason: String
+    ) {
         if (sessionId.isBlank() || replyToToken.isBlank()) return
         val settings = LocalPreferencesDataStore(applicationContext).getSnapshot()
         val serviceAccount = KeystoreCipherStore(applicationContext).loadServiceAccountConfig() ?: return
@@ -776,7 +822,7 @@ class TrovaliMessagingService : FirebaseMessagingService() {
             sessionId = sessionId,
             responderId = settings.installationId,
             responderToken = settings.fcmToken,
-            reason = LocationProtocol.ERROR_CODE_ACCESS_DENIED
+            reason = reason
         )
         FcmV1Client.sendDataMessage(
             serviceAccount = serviceAccount,

@@ -642,7 +642,7 @@ class TrovaliProtocolTest {
     }
 
     @Test
-    fun requiredPermissionsStatusTracksMissingInOrderAndDailyCooldown() {
+    fun requiredPermissionsStatusTracksMissingInOrderWithoutCooldown() {
         val allOk = RequiredPermissionsStatus(
             fineLocation = true,
             backgroundLocation = true,
@@ -654,13 +654,7 @@ class TrovaliProtocolTest {
         assertEquals(5, allOk.grantedCount)
         assertEquals(5, allOk.totalCount)
         assertNull(allOk.nextMissing)
-        assertFalse(
-            PermissionChecker.shouldSendDailyPermissionAlert(
-                status = allOk,
-                lastAlertAtMillis = 0L,
-                nowMillis = 1_750_000_000_000L
-            )
-        )
+        assertFalse(PermissionChecker.shouldNotifyMissingPermissions(allOk))
 
         val missingBgAndBattery = RequiredPermissionsStatus(
             fineLocation = true,
@@ -676,46 +670,17 @@ class TrovaliProtocolTest {
             "Posizione in background, Batteria senza restrizioni, Nessuna pausa se inutilizzata",
             PermissionChecker.formatMissingPermissionsSummary(missingBgAndBattery)
         )
+        assertTrue(PermissionChecker.shouldNotifyMissingPermissions(missingBgAndBattery))
 
         val onlyUnusedMissing = allOk.copy(unusedAppRestrictionsDisabled = false)
         assertFalse(onlyUnusedMissing.allGranted)
         assertEquals(4, onlyUnusedMissing.grantedCount)
         assertEquals(RequiredPermissionType.UNUSED_APP_EXEMPT, onlyUnusedMissing.nextMissing)
-
-        val now = 1_750_100_000_000L
-        assertTrue(
-            PermissionChecker.shouldSendDailyPermissionAlert(
-                status = missingBgAndBattery,
-                lastAlertAtMillis = 0L,
-                nowMillis = now
-            )
-        )
-        // Same day (12h later) must be suppressed
-        assertFalse(
-            PermissionChecker.shouldSendDailyPermissionAlert(
-                status = missingBgAndBattery,
-                lastAlertAtMillis = now - 12L * 3_600_000L,
-                nowMillis = now
-            )
-        )
-        // After 24h cooldown must allow again
-        assertTrue(
-            PermissionChecker.shouldSendDailyPermissionAlert(
-                status = missingBgAndBattery,
-                lastAlertAtMillis = now - PermissionChecker.DAILY_ALERT_COOLDOWN_MS,
-                nowMillis = now
-            )
-        )
+        assertTrue(PermissionChecker.shouldNotifyMissingPermissions(onlyUnusedMissing))
 
         // Cannot send notification if POST_NOTIFICATIONS is denied
         val noNotifs = missingBgAndBattery.copy(notifications = false)
-        assertFalse(
-            PermissionChecker.shouldSendDailyPermissionAlert(
-                status = noNotifs,
-                lastAlertAtMillis = 0L,
-                nowMillis = now
-            )
-        )
+        assertFalse(PermissionChecker.shouldNotifyMissingPermissions(noNotifs))
     }
 
     @Test

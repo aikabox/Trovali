@@ -50,14 +50,19 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +104,7 @@ fun HomeScreen(
     onConsumeOpenUpdateDetails: () -> Unit = {},
     openPermissionWizardTrigger: Boolean = false,
     onConsumeOpenPermissionWizard: () -> Unit = {},
+    appForegroundSession: Int = 0,
     onDismissUpdateBanner: (Int) -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenUpdater: () -> Unit = {},
@@ -130,8 +136,21 @@ fun HomeScreen(
     var showSetupWizard by remember { mutableStateOf(false) }
     var showUpdateDetailsDialog by remember { mutableStateOf(false) }
     var showPermissionWizardDialog by rememberSaveable { mutableStateOf(false) }
-    var startupPermissionCheckDone by rememberSaveable { mutableStateOf(false) }
+    var lastDismissedForegroundSession by rememberSaveable { mutableIntStateOf(-1) }
+    var missingPermissionsSummary by remember { mutableStateOf("") }
+    var resumePermissionCheckTick by remember { mutableIntStateOf(0) }
     var deviceToRename by remember { mutableStateOf<PairedDeviceEntity?>(null) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumePermissionCheckTick += 1
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(showRequestLogDialog, uiState.requestLogs.firstOrNull()?.id) {
         if (showRequestLogDialog && uiState.hasUnreadRequestLogs) {
@@ -156,6 +175,8 @@ fun HomeScreen(
 
     LaunchedEffect(
         openPermissionWizardTrigger,
+        appForegroundSession,
+        resumePermissionCheckTick,
         uiState.localSettings.installationId,
         uiState.credentials.isFullyConfigured,
         uiState.localSettings.setupWizardCompleted,
@@ -163,20 +184,30 @@ fun HomeScreen(
         showSetupWizard
     ) {
         if (uiState.localSettings.installationId.isBlank()) return@LaunchedEffect
+        val isExistingOrConfigured = uiState.credentials.isFullyConfigured ||
+            uiState.localSettings.setupWizardCompleted ||
+            uiState.devices.isNotEmpty()
+        val status = PermissionChecker.checkAllRequiredPermissions(context)
+        if (status.allGranted) {
+            PermissionChecker.cancelMissingPermissionsNotification(context)
+        }
+        missingPermissionsSummary = if (isExistingOrConfigured) {
+            PermissionChecker.formatMissingPermissionsSummary(status)
+        } else {
+            ""
+        }
+
         if (openPermissionWizardTrigger) {
+            lastDismissedForegroundSession = -1
             showPermissionWizardDialog = true
-            startupPermissionCheckDone = true
             onConsumeOpenPermissionWizard()
-        } else if (!startupPermissionCheckDone && !showSetupWizard) {
-            val isExistingOrConfigured = uiState.credentials.isFullyConfigured ||
-                uiState.localSettings.setupWizardCompleted ||
-                uiState.devices.isNotEmpty()
-            if (isExistingOrConfigured) {
-                startupPermissionCheckDone = true
-                if (!PermissionChecker.checkAllRequiredPermissions(context).allGranted) {
-                    showPermissionWizardDialog = true
-                }
-            }
+        } else if (
+            isExistingOrConfigured &&
+            !showSetupWizard &&
+            !status.allGranted &&
+            lastDismissedForegroundSession != appForegroundSession
+        ) {
+            showPermissionWizardDialog = true
         }
     }
 
@@ -256,6 +287,14 @@ fun HomeScreen(
                 )
             }
 
+            AnimatedVisibility(visible = missingPermissionsSummary.isNotBlank()) {
+                MissingPermissionsBanner(
+                    missingSummary = missingPermissionsSummary,
+                    onClick = { showPermissionWizardDialog = true },
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
+
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
@@ -266,7 +305,6 @@ fun HomeScreen(
                         isConfigured = uiState.credentials.isFullyConfigured,
                         hasMyQrReady = uiState.myQrPayloadJson.isNotBlank(),
                         onStartSetup = {
-                            startupPermissionCheckDone = true
                             showSetupWizard = true
                         },
                         onShowMyQr = { showMyQrDialog = true },
@@ -414,7 +452,17 @@ fun HomeScreen(
 
     if (showPermissionWizardDialog) {
         PermissionWizardDialog(
-            onDismiss = { showPermissionWizardDialog = false }
+            onDismiss = {
+                showPermissionWizardDialog = false
+                lastDismissedForegroundSession = appForegroundSession
+                scope.launch {
+                    val status = PermissionChecker.checkAllRequiredPermissions(context)
+                    if (status.allGranted) {
+                        PermissionChecker.cancelMissingPermissionsNotification(context)
+                    }
+                    missingPermissionsSummary = PermissionChecker.formatMissingPermissionsSummary(status)
+                }
+            }
         )
     }
 
@@ -487,6 +535,62 @@ private fun UpdateAvailableBanner(
                 imageVector = TrovaliIcons.ChevronRight,
                 contentDescription = "Mostra dettagli aggiornamento",
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MissingPermissionsBanner(
+    missingSummary: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = StatusWarning.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.45f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+            .testTag("home_missing_permissions_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = TrovaliIcons.WarningAmber,
+                contentDescription = null,
+                tint = StatusWarning,
+                modifier = Modifier.size(22.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Permessi incompleti",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Mancano: $missingSummary • Tocca per completare",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = TrovaliIcons.ChevronRight,
+                contentDescription = "Apri procedura guidata permessi",
+                tint = StatusWarning,
                 modifier = Modifier.size(20.dp)
             )
         }
