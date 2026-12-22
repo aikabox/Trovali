@@ -15,6 +15,7 @@ class TrovaliApplication : Application() {
         const val NETWORK_CHANNEL_ID = "trovali_network_channel"
         const val UPDATE_CHANNEL_ID = "trovali_update_channel"
         const val PERMISSION_CHANNEL_ID = "trovali_permission_channel"
+        const val REQUEST_LOG_CHANNEL_ID = "trovali_request_log_channel"
     }
 
     override fun onCreate() {
@@ -57,11 +58,22 @@ class TrovaliApplication : Application() {
             description = getString(R.string.permission_channel_description)
             setShowBadge(true)
         }
+        val requestLogChannel = NotificationChannel(
+            REQUEST_LOG_CHANNEL_ID,
+            getString(R.string.request_log_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = getString(R.string.request_log_channel_description)
+            setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
+        }
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(locationChannel)
         manager.createNotificationChannel(networkChannel)
         manager.createNotificationChannel(updateChannel)
         manager.createNotificationChannel(permissionChannel)
+        manager.createNotificationChannel(requestLogChannel)
     }
 
     private fun configureOsmdroid() {

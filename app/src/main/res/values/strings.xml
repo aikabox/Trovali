@@ -10,6 +10,8 @@
     <string name="update_channel_description">Avvisi quando un altro tuo dispositivo utilizza una versione più recente di Trovali.</string>
     <string name="permission_channel_name">Permessi mancanti</string>
     <string name="permission_channel_description">Promemoria giornaliero quando un permesso essenziale manca durante una localizzazione in background.</string>
+    <string name="request_log_channel_name">Richieste ricevute (silenziose)</string>
+    <string name="request_log_channel_description">Riepilogo silenzioso nella tendina quando un contatto abilitato chiede la tua posizione.</string>
     <string name="nfc_service_description">Trasferimento sicuro configurazione Trovali</string>
     <string name="nfc_aid_group_description">Configurazione diretta dispositivo Trovali via NFC</string>
 </resources>

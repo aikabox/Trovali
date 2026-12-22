@@ -28,6 +28,20 @@ enum class SelfMembershipMode(val storageValue: String) {
     }
 }
 
+fun resolveEffectiveSelfMembershipMode(
+    currentMode: SelfMembershipMode,
+    activeDevices: List<PairedDeviceEntity>
+): SelfMembershipMode {
+    if (activeDevices.isEmpty()) return currentMode
+    val hasActiveFamily = activeDevices.any { it.isFamily }
+    val allActiveAreGuests = activeDevices.all { it.isGuest }
+    return when {
+        hasActiveFamily -> SelfMembershipMode.FAMILY
+        allActiveAreGuests -> SelfMembershipMode.GUEST_ONLY
+        else -> currentMode
+    }
+}
+
 data class LocalSettings(
     val installationId: String = "",
     val deviceName: String = "",

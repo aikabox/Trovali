@@ -16,6 +16,7 @@ import com.example.data.model.PairedDeviceEntity
 import com.example.data.model.QrPairLinkPayload
 import com.example.data.model.SelfMembershipMode
 import com.example.data.model.SelfProfileUpdatePayload
+import com.example.data.model.resolveEffectiveSelfMembershipMode
 import com.example.data.model.ServiceAccountConfig
 import com.example.data.model.TrackUpdatePayload
 import com.example.ui.TrovaliUiState
@@ -29,6 +30,7 @@ import com.example.location.shouldReplaceBestCandidate
 import com.example.location.shouldReplaceLivePoint
 import com.example.nfc.NfcProvisionedBundle
 import com.example.nfc.NfcProvisioningCodec
+import com.example.notifications.RequestLogNotifier
 import com.example.permissions.PermissionChecker
 import com.example.permissions.RequiredPermissionType
 import com.example.permissions.RequiredPermissionsStatus
@@ -126,7 +128,9 @@ class ExampleUnitTest {
       TrovaliIcons.Person,
       TrovaliIcons.PhotoLibrary,
       TrovaliIcons.Nfc,
-      TrovaliIcons.ReceiptLong
+      TrovaliIcons.ReceiptLong,
+      TrovaliIcons.Notifications,
+      TrovaliIcons.NotificationsOff
     )
     vectors.forEach { assertTrue(it.defaultWidth.value > 0f) }
   }
@@ -618,5 +622,92 @@ class ExampleUnitTest {
 
     val missingBothBgAndNotifications = allGranted.copy(backgroundLocation = false, notifications = false)
     assertFalse(PermissionChecker.shouldNotifyMissingPermissions(missingBothBgAndNotifications))
+  }
+
+  @Test
+  fun resolveEffectiveSelfMembershipModeHandlesUnassignedGuestAndFamily() {
+    val guestPeer = PairedDeviceEntity(
+      installationId = "host-1",
+      name = "Telefono Casa",
+      fcmToken = "tok-1",
+      role = DeviceRole.GUEST.storageValue
+    )
+    val familyPeer = PairedDeviceEntity(
+      installationId = "fam-1",
+      name = "Famiglia 1",
+      fcmToken = "tok-2",
+      role = DeviceRole.FAMILY.storageValue
+    )
+
+    // Empty device list preserves current mode (new setup stays UNASSIGNED)
+    assertEquals(
+      SelfMembershipMode.UNASSIGNED,
+      resolveEffectiveSelfMembershipMode(SelfMembershipMode.UNASSIGNED, emptyList())
+    )
+    assertEquals(
+      SelfMembershipMode.GUEST_ONLY,
+      resolveEffectiveSelfMembershipMode(SelfMembershipMode.GUEST_ONLY, emptyList())
+    )
+    assertEquals(
+      SelfMembershipMode.FAMILY,
+      resolveEffectiveSelfMembershipMode(SelfMembershipMode.FAMILY, emptyList())
+    )
+
+    // Devices paired exclusively as GUEST realign from buggy FAMILY or UNASSIGNED to GUEST_ONLY
+    assertEquals(
+      SelfMembershipMode.GUEST_ONLY,
+      resolveEffectiveSelfMembershipMode(SelfMembershipMode.FAMILY, listOf(guestPeer))
+    )
+    assertEquals(
+      SelfMembershipMode.GUEST_ONLY,
+      resolveEffectiveSelfMembershipMode(SelfMembershipMode.UNASSIGNED, listOf(guestPeer))
+    )
+
+    // Any active FAMILY peer promotes/keeps mode as FAMILY
+    assertEquals(
+      SelfMembershipMode.FAMILY,
+      resolveEffectiveSelfMembershipMode(SelfMembershipMode.GUEST_ONLY, listOf(guestPeer, familyPeer))
+    )
+    assertEquals(
+      SelfMembershipMode.FAMILY,
+      resolveEffectiveSelfMembershipMode(SelfMembershipMode.UNASSIGNED, listOf(familyPeer))
+    )
+  }
+
+  @Test
+  fun requestLogNotifierFormatsSingleRepeatedAndGroupedSilentNotifications() {
+    val single = RequestLogNotifier.formatRequestNotificationText(
+      senderName = "Mario",
+      kind = LocationRequestLogKind.SINGLE,
+      unreadCountForSender = 1,
+      timeFormatted = "14:20"
+    )
+    assertEquals("Mario ha chiesto la tua posizione", single.title)
+    assertEquals("Posizione • 14:20", single.body)
+
+    val repeated = RequestLogNotifier.formatRequestNotificationText(
+      senderName = "  Mario  ",
+      kind = LocationRequestLogKind.LIVE,
+      unreadCountForSender = 3,
+      timeFormatted = "14:22"
+    )
+    assertEquals("Mario ha chiesto la tua posizione", repeated.title)
+    assertEquals("3 richieste • ultima: Live alle 14:22", repeated.body)
+
+    val watch = RequestLogNotifier.formatRequestNotificationText(
+      senderName = "",
+      kind = LocationRequestLogKind.ONLINE_WATCH,
+      unreadCountForSender = 1,
+      timeFormatted = "09:05"
+    )
+    assertEquals("Dispositivo ha chiesto la tua posizione", watch.title)
+    assertEquals("Attesa online • 09:05", watch.body)
+
+    val summary = RequestLogNotifier.formatRequestSummaryText(
+      distinctSenders = 2,
+      totalUnread = 5
+    )
+    assertEquals("2 dispositivi ti hanno cercato", summary.title)
+    assertEquals("5 richieste non ancora lette", summary.body)
   }
 }

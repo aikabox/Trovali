@@ -132,6 +132,8 @@ internal fun formatRequestLogTime(
 fun RequestLogDialog(
     entries: List<LocationRequestLogEntity>,
     unreadSinceMillis: Long,
+    notifyByDeviceId: Map<String, Boolean> = emptyMap(),
+    onToggleNotifyOnRequest: (String, Boolean) -> Unit = { _, _ -> },
     onClearAll: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -258,9 +260,16 @@ fun RequestLogDialog(
                                 items = group.entries,
                                 key = { entry -> "entry_${entry.id}" }
                             ) { entry ->
+                                val notifyEnabled = entry.requesterId
+                                    .takeIf { it.isNotBlank() }
+                                    ?.let { notifyByDeviceId[it] }
                                 RequestLogItemCard(
                                     entry = entry,
-                                    isNew = entry.requestedAtMillis > unreadSinceMillis
+                                    isNew = entry.requestedAtMillis > unreadSinceMillis,
+                                    notifyEnabled = notifyEnabled,
+                                    onToggleNotify = { next ->
+                                        onToggleNotifyOnRequest(entry.requesterId, next)
+                                    }
                                 )
                             }
                         }
@@ -318,7 +327,9 @@ fun RequestLogDialog(
 @Composable
 private fun RequestLogItemCard(
     entry: LocationRequestLogEntity,
-    isNew: Boolean
+    isNew: Boolean,
+    notifyEnabled: Boolean?,
+    onToggleNotify: (Boolean) -> Unit
 ) {
     val outcome = entry.outcomeEnum
     val borderColor = if (outcome.isAuthorized) {
@@ -360,6 +371,32 @@ private fun RequestLogItemCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (notifyEnabled != null) {
+                    val senderLabel = entry.requesterName.ifBlank { "questo dispositivo" }
+                    IconButton(
+                        onClick = { onToggleNotify(!notifyEnabled) },
+                        modifier = Modifier.testTag("request_log_notify_toggle_${entry.requesterId}")
+                    ) {
+                        Icon(
+                            imageVector = if (notifyEnabled) {
+                                TrovaliIcons.Notifications
+                            } else {
+                                TrovaliIcons.NotificationsOff
+                            },
+                            contentDescription = if (notifyEnabled) {
+                                "Disattiva notifiche silenziose per $senderLabel"
+                            } else {
+                                "Attiva notifiche silenziose per $senderLabel"
+                            },
+                            tint = if (notifyEnabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
                 Text(
                     text = formatRequestLogTime(entry.requestedAtMillis),
                     style = MaterialTheme.typography.labelLarge,

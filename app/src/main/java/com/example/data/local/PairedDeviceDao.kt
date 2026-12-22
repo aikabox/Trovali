@@ -60,6 +60,11 @@ interface PairedDeviceDao {
     suspend fun setAllowLocateMe(id: String, allow: Boolean, updatedAt: Long)
 
     @Query(
+        "UPDATE paired_devices SET notifyOnRequest = :notify, updatedAtMillis = :updatedAt WHERE installationId = :id"
+    )
+    suspend fun setNotifyOnRequest(id: String, notify: Boolean, updatedAt: Long)
+
+    @Query(
         """
         UPDATE paired_devices
         SET isBanned = :banned,

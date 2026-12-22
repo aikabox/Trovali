@@ -31,6 +31,7 @@ import com.example.data.model.RequestStatus
 import com.example.data.model.SelfMembershipMode
 import com.example.data.model.TrackStartPayload
 import com.example.data.model.TrackStopPayload
+import com.example.data.model.resolveEffectiveSelfMembershipMode
 import com.example.fcm.FcmV1Client
 import com.example.fcm.FirebaseBootstrap
 import com.example.fcm.SyncEngine
@@ -293,8 +294,12 @@ class TrovaliViewModel(application: Application) : AndroidViewModel(application)
             }
             prefsStore.clearStaleUpdateInfoIfCurrent(BuildConfig.VERSION_CODE)
             var settings = prefsStore.ensureIdentityInitialized()
-            if (settings.selfMembershipMode == SelfMembershipMode.UNASSIGNED && dao.getAllOnce().isNotEmpty()) {
-                prefsStore.updateSelfMembershipMode(SelfMembershipMode.FAMILY)
+            val reconciledMode = resolveEffectiveSelfMembershipMode(
+                currentMode = settings.selfMembershipMode,
+                activeDevices = dao.getAllOnce()
+            )
+            if (reconciledMode != settings.selfMembershipMode) {
+                prefsStore.updateSelfMembershipMode(reconciledMode)
                 settings = prefsStore.getSnapshot()
             }
             reconcileExpiredTimeoutsNow(settings)
@@ -1370,6 +1375,7 @@ class TrovaliViewModel(application: Application) : AndroidViewModel(application)
                 fcmToken = payload.fcmToken,
                 role = effectiveRole.storageValue,
                 allowLocateMe = true,
+                notifyOnRequest = existing?.takeIf { !it.isDeleted && !it.isBanned }?.notifyOnRequest ?: false,
                 isBanned = false,
                 isDeleted = false,
                 blockedAttemptCount = 0,
@@ -1428,6 +1434,7 @@ class TrovaliViewModel(application: Application) : AndroidViewModel(application)
                 fcmToken = request.originToken,
                 role = effectiveRole.storageValue,
                 allowLocateMe = true,
+                notifyOnRequest = existing?.takeIf { !it.isDeleted && !it.isBanned }?.notifyOnRequest ?: false,
                 isBanned = false,
                 isDeleted = false,
                 blockedAttemptCount = 0,
@@ -1698,7 +1705,16 @@ class TrovaliViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
 
-                val activeCount = validDevices.count { !it.isDeleted && !it.isBanned }
+                val restoredActiveDevices = validDevices.filter { !it.isDeleted && !it.isBanned }
+                val reconciledMode = resolveEffectiveSelfMembershipMode(
+                    currentMode = backup.localProfile.selfMembershipMode,
+                    activeDevices = restoredActiveDevices
+                )
+                if (reconciledMode != backup.localProfile.selfMembershipMode) {
+                    prefsStore.updateSelfMembershipMode(reconciledMode)
+                }
+
+                val activeCount = restoredActiveDevices.size
                 val fbConfig = backup.firebaseConfig
                 if (fbConfig != null) {
                     withContext(Dispatchers.IO) {
@@ -1774,6 +1790,12 @@ class TrovaliViewModel(application: Application) : AndroidViewModel(application)
             val latestEntryTs = uiState.value.requestLogs.maxOfOrNull { it.requestedAtMillis } ?: 0L
             val targetTs = maxOf(System.currentTimeMillis(), latestEntryTs)
             prefsStore.markRequestLogViewed(targetTs)
+        }
+    }
+
+    fun setDeviceNotifyOnRequest(deviceId: String, notify: Boolean) {
+        viewModelScope.launch {
+            dao.setNotifyOnRequest(deviceId, notify, System.currentTimeMillis())
         }
     }
 

@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_SELECT_DEVICE_ID = "extra_select_device_id"
         const val EXTRA_OPEN_SECURITY_TAB = "extra_open_security_tab"
         const val EXTRA_OPEN_PAIR_REQUEST = "extra_open_pair_request"
+        const val EXTRA_OPEN_REQUEST_LOG = "extra_open_request_log"
     }
 
     private var openUpdateDetailsTrigger by mutableStateOf(false)
@@ -53,6 +54,7 @@ class MainActivity : ComponentActivity() {
     private var openPermissionWizardTrigger by mutableStateOf(false)
     private var openSecurityTabTrigger by mutableStateOf(false)
     private var openPairRequestTrigger by mutableStateOf(false)
+    private var openRequestLogTrigger by mutableStateOf(false)
     private var selectDeviceIdTrigger by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,6 +66,7 @@ class MainActivity : ComponentActivity() {
             openPermissionWizardTrigger = intent?.getBooleanExtra(EXTRA_OPEN_PERMISSION_WIZARD, false) == true
             openSecurityTabTrigger = intent?.getBooleanExtra(EXTRA_OPEN_SECURITY_TAB, false) == true
             openPairRequestTrigger = intent?.getBooleanExtra(EXTRA_OPEN_PAIR_REQUEST, false) == true
+            openRequestLogTrigger = intent?.getBooleanExtra(EXTRA_OPEN_REQUEST_LOG, false) == true
             selectDeviceIdTrigger = intent?.getStringExtra(EXTRA_SELECT_DEVICE_ID)?.takeIf { it.isNotBlank() }
         }
         setContent {
@@ -79,6 +82,8 @@ class MainActivity : ComponentActivity() {
                     onConsumeOpenSecurityTab = { openSecurityTabTrigger = false },
                     openPairRequestTrigger = openPairRequestTrigger,
                     onConsumeOpenPairRequest = { openPairRequestTrigger = false },
+                    openRequestLogTrigger = openRequestLogTrigger,
+                    onConsumeOpenRequestLog = { openRequestLogTrigger = false },
                     selectDeviceIdTrigger = selectDeviceIdTrigger,
                     onConsumeSelectDeviceId = { selectDeviceIdTrigger = null }
                 )
@@ -104,6 +109,9 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(EXTRA_OPEN_PAIR_REQUEST, false)) {
             openPairRequestTrigger = true
         }
+        if (intent.getBooleanExtra(EXTRA_OPEN_REQUEST_LOG, false)) {
+            openRequestLogTrigger = true
+        }
         intent.getStringExtra(EXTRA_SELECT_DEVICE_ID)?.takeIf { it.isNotBlank() }?.let { deviceId ->
             selectDeviceIdTrigger = deviceId
         }
@@ -122,6 +130,8 @@ fun TrovaliAppRoot(
     onConsumeOpenSecurityTab: () -> Unit = {},
     openPairRequestTrigger: Boolean = false,
     onConsumeOpenPairRequest: () -> Unit = {},
+    openRequestLogTrigger: Boolean = false,
+    onConsumeOpenRequestLog: () -> Unit = {},
     selectDeviceIdTrigger: String? = null,
     onConsumeSelectDeviceId: () -> Unit = {},
     viewModel: TrovaliViewModel = viewModel()
@@ -150,8 +160,13 @@ fun TrovaliAppRoot(
         }
     }
 
-    LaunchedEffect(openUpdateDetailsTrigger, openPermissionWizardTrigger, openPairRequestTrigger) {
-        if (openUpdateDetailsTrigger || openPermissionWizardTrigger || openPairRequestTrigger) {
+    LaunchedEffect(
+        openUpdateDetailsTrigger,
+        openPermissionWizardTrigger,
+        openPairRequestTrigger,
+        openRequestLogTrigger
+    ) {
+        if (openUpdateDetailsTrigger || openPermissionWizardTrigger || openPairRequestTrigger || openRequestLogTrigger) {
             navController.popBackStack(TrovaliRoutes.HOME, inclusive = false)
             if (openPairRequestTrigger) {
                 onConsumeOpenPairRequest()
@@ -195,6 +210,8 @@ fun TrovaliAppRoot(
                 onConsumeOpenUpdateDetails = onConsumeOpenUpdateDetails,
                 openPermissionWizardTrigger = openPermissionWizardTrigger,
                 onConsumeOpenPermissionWizard = onConsumeOpenPermissionWizard,
+                openRequestLogTrigger = openRequestLogTrigger,
+                onConsumeOpenRequestLog = onConsumeOpenRequestLog,
                 appForegroundSession = appForegroundSession,
                 onDismissUpdateBanner = { viewModel.dismissUpdateBanner(it) },
                 onOpenSettings = { navController.navigate(TrovaliRoutes.settingsRoute(0)) },
@@ -211,6 +228,7 @@ fun TrovaliAppRoot(
                 onMapLayerModeChange = { viewModel.updateMapLayerMode(it) },
                 onMarkRequestLogViewed = { viewModel.markRequestLogViewed() },
                 onClearRequestLog = { viewModel.clearRequestLog() },
+                onToggleNotifyOnRequest = { id, notify -> viewModel.setDeviceNotifyOnRequest(id, notify) },
                 onRegenerateQr = { viewModel.regenerateQrSecret() },
                 onRenameDevice = { id, newName -> viewModel.renameDevice(id, newName) },
                 onSaveWizardDeviceName = { name -> viewModel.saveWizardDeviceName(name) },

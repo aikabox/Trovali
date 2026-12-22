@@ -120,11 +120,6 @@ class LocalPreferencesDataStore(private val context: Context) {
             if (prefs[Keys.LOCAL_PROFILE_VERSION] == null) {
                 prefs[Keys.LOCAL_PROFILE_VERSION] = 1L
             }
-            if (prefs[Keys.SELF_MEMBERSHIP_MODE].isNullOrBlank() &&
-                (prefs[Keys.SETUP_WIZARD_COMPLETED] == true)
-            ) {
-                prefs[Keys.SELF_MEMBERSHIP_MODE] = SelfMembershipMode.FAMILY.storageValue
-            }
         }
         return settingsFlow.first()
     }

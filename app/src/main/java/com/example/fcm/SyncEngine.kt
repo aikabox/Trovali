@@ -15,6 +15,7 @@ import com.example.data.model.QrPairLinkPayload
 import com.example.data.model.QrRegistrationPayload
 import com.example.data.model.SelfMembershipMode
 import com.example.data.model.SelfProfileUpdatePayload
+import com.example.data.model.resolveEffectiveSelfMembershipMode
 import com.example.data.model.ServiceAccountConfig
 import com.example.data.model.SyncDeviceRecord
 import com.example.data.model.SyncSettingsPayload
@@ -138,18 +139,23 @@ object SyncEngine {
         val prefs = LocalPreferencesDataStore(context)
         var settings = prefs.getSnapshot()
 
-        // If this device was UNASSIGNED and initiates a pairing, promote it to FAMILY
-        // (unless it was already GUEST_ONLY, in which case it stays GUEST_ONLY).
-        if (settings.selfMembershipMode == SelfMembershipMode.UNASSIGNED) {
-            prefs.updateSelfMembershipMode(SelfMembershipMode.FAMILY)
-            FirebaseBootstrap.syncTopicSubscription(context, SelfMembershipMode.FAMILY)
-            settings = prefs.getSnapshot()
-        }
-
         val effectiveRole = if (settings.selfMembershipMode == SelfMembershipMode.GUEST_ONLY) {
             DeviceRole.GUEST
         } else {
             role
+        }
+
+        // If this device was UNASSIGNED and initiates a pairing, assign its mode
+        // from the chosen role instead of promoting Guest-only pairings to FAMILY.
+        if (settings.selfMembershipMode == SelfMembershipMode.UNASSIGNED) {
+            val initialMode = if (effectiveRole == DeviceRole.FAMILY) {
+                SelfMembershipMode.FAMILY
+            } else {
+                SelfMembershipMode.GUEST_ONLY
+            }
+            prefs.updateSelfMembershipMode(initialMode)
+            FirebaseBootstrap.syncTopicSubscription(context, initialMode)
+            settings = prefs.getSnapshot()
         }
 
         val serviceAccount = KeystoreCipherStore(context).loadServiceAccountConfig()
@@ -349,19 +355,15 @@ object SyncEngine {
         }
         dao.upsert(nextEntity)
 
-        // Update self membership mode carefully:
-        // - If assignedRole == FAMILY, become FAMILY.
-        // - If assignedRole == GUEST and not already FAMILY, become GUEST_ONLY (and unsubscribe from topic).
-        if (assignedRole == DeviceRole.FAMILY) {
-            if (settings.selfMembershipMode != SelfMembershipMode.FAMILY) {
-                prefs.updateSelfMembershipMode(SelfMembershipMode.FAMILY)
-                FirebaseBootstrap.syncTopicSubscription(context, SelfMembershipMode.FAMILY)
-            }
-        } else if (settings.selfMembershipMode == SelfMembershipMode.UNASSIGNED ||
-            settings.selfMembershipMode == SelfMembershipMode.GUEST_ONLY
-        ) {
-            prefs.updateSelfMembershipMode(SelfMembershipMode.GUEST_ONLY)
-            FirebaseBootstrap.syncTopicSubscription(context, SelfMembershipMode.GUEST_ONLY)
+        // Realign self membership mode from active paired devices so devices
+        // paired exclusively as GUEST stay GUEST_ONLY (and FAMILY upgrades cleanly).
+        val targetMode = resolveEffectiveSelfMembershipMode(
+            currentMode = settings.selfMembershipMode,
+            activeDevices = dao.getAllOnce()
+        )
+        if (targetMode != settings.selfMembershipMode) {
+            prefs.updateSelfMembershipMode(targetMode)
+            FirebaseBootstrap.syncTopicSubscription(context, targetMode)
         }
 
         prefs.setSetupWizardCompleted(true)
@@ -489,6 +491,7 @@ object SyncEngine {
             fcmToken = payload.originToken,
             role = effectiveRole.storageValue,
             allowLocateMe = true,
+            notifyOnRequest = existing?.takeIf { !it.isDeleted && !it.isBanned }?.notifyOnRequest ?: false,
             isBanned = false,
             isDeleted = false,
             blockedAttemptCount = 0,

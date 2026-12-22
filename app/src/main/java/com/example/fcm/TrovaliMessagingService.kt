@@ -38,6 +38,7 @@ import com.example.data.model.TrackUpdatePayload
 import com.example.location.LiveTrackingCoordinator
 import com.example.location.LocationResponderService
 import com.example.nfc.NfcProvisioningSessionManager
+import com.example.notifications.RequestLogNotifier
 import com.example.permissions.PermissionChecker
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -241,12 +242,21 @@ class TrovaliMessagingService : FirebaseMessagingService() {
                     .ifBlank { request.requesterName }
                     .ifBlank { "Dispositivo" }
                 runBlocking {
-                    recordIncomingLocationRequestLog(
+                    val recordedAt = recordIncomingLocationRequestLog(
                         requesterId = request.requesterId,
                         requesterName = resolvedName,
                         kind = logKind,
                         outcome = LocationRequestLogOutcome.AUTHORIZED
                     )
+                    if (authResult.device.notifyOnRequest) {
+                        RequestLogNotifier.showSilentRequestNotification(
+                            context = applicationContext,
+                            requesterId = request.requesterId,
+                            requesterName = resolvedName,
+                            kind = logKind,
+                            requestedAtMillis = recordedAt
+                        )
+                    }
                     PermissionChecker.notifyIfMissingPermissions(applicationContext)
                 }
             }
@@ -379,12 +389,21 @@ class TrovaliMessagingService : FirebaseMessagingService() {
                     .ifBlank { payload.requesterName }
                     .ifBlank { "Dispositivo" }
                 runBlocking {
-                    recordIncomingLocationRequestLog(
+                    val recordedAt = recordIncomingLocationRequestLog(
                         requesterId = payload.requesterId,
                         requesterName = resolvedName,
                         kind = LocationRequestLogKind.LIVE,
                         outcome = LocationRequestLogOutcome.AUTHORIZED
                     )
+                    if (authResult.device.notifyOnRequest) {
+                        RequestLogNotifier.showSilentRequestNotification(
+                            context = applicationContext,
+                            requesterId = payload.requesterId,
+                            requesterName = resolvedName,
+                            kind = LocationRequestLogKind.LIVE,
+                            requestedAtMillis = recordedAt
+                        )
+                    }
                     PermissionChecker.notifyIfMissingPermissions(applicationContext)
                 }
             }
@@ -503,7 +522,7 @@ class TrovaliMessagingService : FirebaseMessagingService() {
         requesterName: String,
         kind: LocationRequestLogKind,
         outcome: LocationRequestLogOutcome
-    ) {
+    ): Long {
         val db = TrovaliDatabase.getInstance(applicationContext)
         val savedName = if (requesterId.isNotBlank()) {
             db.pairedDeviceDao().getById(requesterId)?.name?.takeIf { it.isNotBlank() }
@@ -511,15 +530,17 @@ class TrovaliMessagingService : FirebaseMessagingService() {
             null
         }
         val displayName = (savedName ?: requesterName.trim()).ifBlank { "Dispositivo sconosciuto" }
+        val recordedAt = System.currentTimeMillis()
         db.locationRequestLogDao().recordAndPrune(
             LocationRequestLogEntity(
                 requesterId = requesterId.trim(),
                 requesterName = displayName,
                 requestKind = kind.storageValue,
                 outcome = outcome.storageValue,
-                requestedAtMillis = System.currentTimeMillis()
+                requestedAtMillis = recordedAt
             )
         )
+        return recordedAt
     }
 
     private fun handleTrackStop(data: Map<String, String>) {

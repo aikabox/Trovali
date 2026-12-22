@@ -85,6 +85,7 @@ import com.example.data.model.MapLayerMode
 import com.example.data.model.PairedDeviceEntity
 import com.example.data.model.RequestStatus
 import com.example.location.LiveTrackingState
+import com.example.notifications.RequestLogNotifier
 import com.example.permissions.PermissionChecker
 import com.example.ui.components.OsmMapPreview
 import com.example.ui.theme.StatusError
@@ -104,6 +105,8 @@ fun HomeScreen(
     onConsumeOpenUpdateDetails: () -> Unit = {},
     openPermissionWizardTrigger: Boolean = false,
     onConsumeOpenPermissionWizard: () -> Unit = {},
+    openRequestLogTrigger: Boolean = false,
+    onConsumeOpenRequestLog: () -> Unit = {},
     appForegroundSession: Int = 0,
     onDismissUpdateBanner: (Int) -> Unit = {},
     onOpenSettings: () -> Unit,
@@ -120,6 +123,7 @@ fun HomeScreen(
     onMapLayerModeChange: (MapLayerMode) -> Unit = {},
     onMarkRequestLogViewed: () -> Unit = {},
     onClearRequestLog: () -> Unit = {},
+    onToggleNotifyOnRequest: (String, Boolean) -> Unit = { _, _ -> },
     onRegenerateQr: () -> Unit = {},
     onRenameDevice: (String, String) -> Unit,
     onSaveWizardDeviceName: (String) -> Unit,
@@ -155,6 +159,16 @@ fun HomeScreen(
     LaunchedEffect(showRequestLogDialog, uiState.requestLogs.firstOrNull()?.id) {
         if (showRequestLogDialog && uiState.hasUnreadRequestLogs) {
             onMarkRequestLogViewed()
+        }
+    }
+
+    LaunchedEffect(openRequestLogTrigger, uiState.localSettings.installationId) {
+        if (openRequestLogTrigger && uiState.localSettings.installationId.isNotBlank()) {
+            requestLogOpenedSinceMillis = uiState.localSettings.lastRequestLogViewedAtMillis
+            showRequestLogDialog = true
+            RequestLogNotifier.cancelAll(context)
+            onMarkRequestLogViewed()
+            onConsumeOpenRequestLog()
         }
     }
 
@@ -239,6 +253,7 @@ fun HomeScreen(
                         onClick = {
                             requestLogOpenedSinceMillis = uiState.localSettings.lastRequestLogViewedAtMillis
                             showRequestLogDialog = true
+                            RequestLogNotifier.cancelAll(context)
                             onMarkRequestLogViewed()
                         },
                         modifier = Modifier.testTag("home_request_log_button")
@@ -404,9 +419,14 @@ fun HomeScreen(
     }
 
     if (showRequestLogDialog) {
+        val notifyByDeviceId = remember(uiState.devices) {
+            uiState.devices.associate { it.installationId to it.notifyOnRequest }
+        }
         RequestLogDialog(
             entries = uiState.requestLogs,
             unreadSinceMillis = requestLogOpenedSinceMillis,
+            notifyByDeviceId = notifyByDeviceId,
+            onToggleNotifyOnRequest = onToggleNotifyOnRequest,
             onClearAll = onClearRequestLog,
             onDismiss = { showRequestLogDialog = false }
         )

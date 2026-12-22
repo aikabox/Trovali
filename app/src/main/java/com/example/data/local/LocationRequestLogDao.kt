@@ -47,6 +47,25 @@ interface LocationRequestLogDao {
     )
     suspend fun pruneToTwenty()
 
+    @Query(
+        """
+        SELECT COUNT(*) FROM location_request_log
+        WHERE requesterId = :requesterId
+          AND outcome = 'AUTHORIZED'
+          AND requestedAtMillis > :sinceMillis
+        """
+    )
+    suspend fun countAuthorizedUnreadForRequester(requesterId: String, sinceMillis: Long): Int
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM location_request_log
+        WHERE outcome = 'AUTHORIZED'
+          AND requestedAtMillis > :sinceMillis
+        """
+    )
+    suspend fun countAuthorizedUnreadTotal(sinceMillis: Long): Int
+
     @Query("DELETE FROM location_request_log")
     suspend fun clearAll()
 

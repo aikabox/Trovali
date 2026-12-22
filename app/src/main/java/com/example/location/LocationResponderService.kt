@@ -118,6 +118,8 @@ class LocationResponderService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var activeJob: Job? = null
+    private var activeJobToken: Long = 0L
+    private var latestStartId: Int = 0
     @Volatile
     private var pendingTrackingStopReason: String? = null
     private lateinit var fusedClient: FusedLocationProviderClient
@@ -130,6 +132,7 @@ class LocationResponderService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
         val action = intent?.action ?: ACTION_LOCATE
         val requestId = intent?.getStringExtra(EXTRA_REQUEST_ID).orEmpty()
 
@@ -138,8 +141,9 @@ class LocationResponderService : Service() {
             if (currentSession != null && (requestId.isBlank() || currentSession == requestId)) {
                 pendingTrackingStopReason = intent?.getStringExtra(EXTRA_STOP_REASON) ?: "REMOTE_STOP"
                 activeJob?.cancel()
-            } else if (activeJob == null) {
-                stopSelf(startId)
+            }
+            if (activeJob == null) {
+                stopForegroundAndSelf(latestStartId)
             }
             return START_NOT_STICKY
         }
@@ -149,7 +153,9 @@ class LocationResponderService : Service() {
         val requesterName = intent?.getStringExtra(EXTRA_REQUESTER_NAME).orEmpty()
 
         if (requestId.isBlank() || replyToToken.isBlank()) {
-            stopSelf(startId)
+            if (activeJob == null) {
+                stopForegroundAndSelf(latestStartId)
+            }
             return START_NOT_STICKY
         }
 
@@ -157,7 +163,9 @@ class LocationResponderService : Service() {
             val expiresAt = intent?.getLongExtra(EXTRA_EXPIRES_AT_MILLIS, 0L) ?: 0L
             val isOnlineWatch = intent?.getBooleanExtra(EXTRA_ONLINE_WATCH, false) == true
             if (isOnlineWatch && expiresAt > 0L && System.currentTimeMillis() > expiresAt) {
-                stopSelf(startId)
+                if (activeJob == null) {
+                    stopForegroundAndSelf(latestStartId)
+                }
                 return START_NOT_STICKY
             }
         }
@@ -190,22 +198,33 @@ class LocationResponderService : Service() {
             true
         }.getOrElse { error ->
             serviceScope.launch {
-                PermissionChecker.notifyIfMissingPermissions(applicationContext)
-                if (isLiveTracking) {
-                    sendTrackStopped(
-                        sessionId = requestId,
-                        replyToToken = replyToToken,
-                        reason = "FGS_START_RESTRICTED"
-                    )
-                } else {
-                    sendErrorResponse(
-                        requestId = requestId,
-                        replyToToken = replyToToken,
-                        errorCode = "FGS_START_RESTRICTED",
-                        errorMessage = "Impossibile avviare il servizio posizione da background (${error.javaClass.simpleName}). Verifica permesso 'Consenti sempre'."
-                    )
+                try {
+                    PermissionChecker.notifyIfMissingPermissions(applicationContext)
+                    if (isLiveTracking) {
+                        withTimeoutOrNull(10_000L) {
+                            sendTrackStopped(
+                                sessionId = requestId,
+                                replyToToken = replyToToken,
+                                reason = "FGS_START_RESTRICTED"
+                            )
+                        }
+                    } else {
+                        withTimeoutOrNull(10_000L) {
+                            sendErrorResponse(
+                                requestId = requestId,
+                                replyToToken = replyToToken,
+                                errorCode = "FGS_START_RESTRICTED",
+                                errorMessage = "Impossibile avviare il servizio posizione da background (${error.javaClass.simpleName}). Verifica permesso 'Consenti sempre'."
+                            )
+                        }
+                    }
+                } finally {
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        if (activeJob == null) {
+                            stopForegroundAndSelf(latestStartId)
+                        }
+                    }
                 }
-                stopSelf(startId)
             }
             false
         }
@@ -215,19 +234,28 @@ class LocationResponderService : Service() {
         }
 
         activeJob?.cancel()
+        val jobToken = ++activeJobToken
         if (isLiveTracking) {
             pendingTrackingStopReason = null
             activeTrackingSessionId.set(requestId)
             activeJob = serviceScope.launch {
-                handleLiveTracking(
-                    sessionId = requestId,
-                    replyToToken = replyToToken,
-                    requesterId = requesterId,
-                    requesterName = requesterName,
-                    durationSec = durationSec,
-                    intervalSec = intervalSec
-                )
-                stopSelf(startId)
+                try {
+                    handleLiveTracking(
+                        sessionId = requestId,
+                        replyToToken = replyToToken,
+                        requesterId = requesterId,
+                        requesterName = requesterName,
+                        durationSec = durationSec,
+                        intervalSec = intervalSec
+                    )
+                } finally {
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        if (activeJobToken == jobToken) {
+                            activeJob = null
+                            stopForegroundAndSelf(latestStartId)
+                        }
+                    }
+                }
             }
         } else {
             activeTrackingSessionId.set(null)
@@ -239,15 +267,23 @@ class LocationResponderService : Service() {
                 minSatellites = intent?.getIntExtra(EXTRA_MIN_SATELLITES, -1)?.takeIf { it >= 0 }
             )
             activeJob = serviceScope.launch {
-                handleTwoStageLocation(
-                    requestId = requestId,
-                    replyToToken = replyToToken,
-                    requesterId = requesterId,
-                    requesterName = requesterName,
-                    overrides = overrides,
-                    isOnlineWatch = isOnlineWatch
-                )
-                stopSelf(startId)
+                try {
+                    handleTwoStageLocation(
+                        requestId = requestId,
+                        replyToToken = replyToToken,
+                        requesterId = requesterId,
+                        requesterName = requesterName,
+                        overrides = overrides,
+                        isOnlineWatch = isOnlineWatch
+                    )
+                } finally {
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        if (activeJobToken == jobToken) {
+                            activeJob = null
+                            stopForegroundAndSelf(latestStartId)
+                        }
+                    }
+                }
             }
         }
 
@@ -649,11 +685,13 @@ class LocationResponderService : Service() {
             activeTrackingSessionId.compareAndSet(sessionId, null)
             withContext(NonCancellable) {
                 val finalReason = pendingTrackingStopReason ?: stopReason ?: "STOPPED"
-                sendTrackStopped(
-                    sessionId = sessionId,
-                    replyToToken = replyToToken,
-                    reason = finalReason
-                )
+                withTimeoutOrNull(10_000L) {
+                    sendTrackStopped(
+                        sessionId = sessionId,
+                        replyToToken = replyToToken,
+                        reason = finalReason
+                    )
+                }
             }
             if (wakeLock.isHeld) {
                 runCatching { wakeLock.release() }
@@ -1145,8 +1183,21 @@ class LocationResponderService : Service() {
         runCatching { nm.notify(NOTIFICATION_ID, notification) }
     }
 
+    private fun stopForegroundAndSelf(targetStartId: Int) {
+        runCatching {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        runCatching { nm?.cancel(NOTIFICATION_ID) }
+        stopSelf(targetStartId)
+    }
+
     override fun onDestroy() {
         activeJob?.cancel()
+        activeJob = null
+        activeTrackingSessionId.set(null)
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        runCatching { nm?.cancel(NOTIFICATION_ID) }
         serviceScope.cancel()
         super.onDestroy()
     }

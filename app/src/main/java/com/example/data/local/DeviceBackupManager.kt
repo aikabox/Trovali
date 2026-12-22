@@ -177,6 +177,7 @@ object DeviceBackupManager {
                     put("fcmToken", d.fcmToken)
                     put("role", d.role)
                     put("allowLocateMe", d.allowLocateMe)
+                    put("notifyOnRequest", d.notifyOnRequest)
                     put("isBanned", d.isBanned)
                     put("isDeleted", d.isDeleted)
                     put("lastBlockedAttemptAtMillis", d.lastBlockedAttemptAtMillis)
@@ -336,6 +337,7 @@ object DeviceBackupManager {
                 fcmToken = item.optString("fcmToken", "").trim(),
                 role = DeviceRole.fromStorage(item.optString("role")).storageValue,
                 allowLocateMe = item.optBoolean("allowLocateMe", true),
+                notifyOnRequest = item.optBoolean("notifyOnRequest", false),
                 isBanned = item.optBoolean("isBanned", false),
                 lastBlockedAttemptAtMillis = item.optLong("lastBlockedAttemptAtMillis", 0L),
                 blockedAttemptCount = item.optInt("blockedAttemptCount", 0),

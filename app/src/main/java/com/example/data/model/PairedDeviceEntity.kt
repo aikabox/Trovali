@@ -20,6 +20,7 @@ data class PairedDeviceEntity(
     val fcmToken: String,
     val role: String = DeviceRole.FAMILY.storageValue,
     val allowLocateMe: Boolean = true,
+    val notifyOnRequest: Boolean = false,
     val isBanned: Boolean = false,
     val lastBlockedAttemptAtMillis: Long = 0L,
     val blockedAttemptCount: Int = 0,
